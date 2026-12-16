@@ -10,9 +10,9 @@ Jekyll is a 3D graphics tool that works with 3D model formats designed for Flipp
 
 # Roadmap
 ## Current To Do
-❌️ Set up the repository with libchirp, SDL3, WebGPU, and Dear ImGui
+✔️ Set up the repository with libchirp, SDL3, WebGPU, and Dear ImGui
 
-❌️ Open an SDL3 window and render the Dear ImGui demo widget
+✔️ Open an SDL3 window and render the Dear ImGui demo widget
 
 ❌️ Render a triangle via WebGPU
 
