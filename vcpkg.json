@@ -1,0 +1,15 @@
+{
+  "name": "jekyll",
+  "version-string": "jekyll-win",
+  "dependencies": [
+    "dawn",
+    {
+      "name": "imgui",
+      "features": [
+        "sdl3-binding",
+        "webgpu-binding"
+      ]
+    },
+    "sdl3"
+  ]
+}

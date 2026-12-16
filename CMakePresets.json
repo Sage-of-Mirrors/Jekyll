@@ -1,0 +1,29 @@
+{
+	"version": 3,
+	"configurePresets": [
+	  {
+		  "name": "vcpkg",
+		  "hidden": true,
+		  "generator": "Ninja",
+		  "binaryDir": "${sourceDir}/build/${presetName}",
+		  "cacheVariables": {
+            "CMAKE_C_COMPILER": "cl.exe",
+            "CMAKE_CXX_COMPILER": "cl.exe",
+            "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake",
+            "VCPKG_TARGET_TRIPLET": "x64-windows"
+          },
+	  },
+      {
+        "name": "x64-debug",
+        "displayName": "x64 Debug",
+        "inherits": "vcpkg",
+        "architecture": {
+          "value": "x64",
+          "strategy": "external"
+        },
+        "cacheVariables": {
+          "CMAKE_BUILD_TYPE": "Debug"
+        }
+      }
+	]
+}

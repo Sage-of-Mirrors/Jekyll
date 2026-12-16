@@ -1,0 +1,6 @@
+[submodule "extern/vcpkg"]
+	path = extern/vcpkg
+	url = git@github.com:microsoft/vcpkg.git
+[submodule "extern/CHIRP"]
+	path = extern/CHIRP
+	url = git@github.com:Sage-of-Mirrors/CHIRP.git
