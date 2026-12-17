@@ -5,7 +5,14 @@
 #include <SDL3/SDL.h>
 
 jekyll::JekyllSdlDriver::JekyllSdlDriver(const JekyllWebGpuDriver& wgpuDriver)
+    : m_sdlWindow(), m_displayScale(1.0f), m_windowSurface(nullptr), m_state(JekyllSdlState::Uninitialized)
 {
+    if (wgpuDriver.GetDriverState() != JekyllWebGpuState::Initialized)
+    {
+        m_state = JekyllSdlState::WebGpuDriverNotInitialized;
+        return;
+    }
+
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         m_state = JekyllSdlState::SdlInitError;
@@ -29,8 +36,11 @@ jekyll::JekyllSdlDriver::JekyllSdlDriver(const JekyllWebGpuDriver& wgpuDriver)
         return;
     }
 
-    wgpuDriver.ConfigureSurface(m_windowSurface, GetScaledWindowWidth(), GetScaledWindowHeight(),
-                                wgpu::TextureFormat::RGBA8Unorm, wgpu::TextureUsage::RenderAttachment);
+    wgpu::SurfaceConfiguration surfaceConfig{.device = wgpuDriver.GetDevice(),
+                                             .format = wgpu::TextureFormat::RGBA8Unorm,
+                                             .width = GetScaledWindowWidth(),
+                                             .height = GetScaledWindowHeight()};
+    m_windowSurface.Configure(&surfaceConfig);
 
     m_state = JekyllSdlState::Initialized;
 }

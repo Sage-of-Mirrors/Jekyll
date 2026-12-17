@@ -69,62 +69,42 @@ namespace
 } // namespace
 
 jekyll::JekyllWebGpuDriver::JekyllWebGpuDriver()
+    : m_instance(), m_device(), m_queue(), m_curRenderPassEncoder(), m_state(JekyllWebGpuState::Uninitialized)
 {
-    wgpu::InstanceDescriptor instance_desc = {};
-    instance_desc.requiredFeatureCount = kWgpuRequiredFeatureCount;
-    instance_desc.requiredFeatures = kWgpuRequiredFeatures.data();
+    wgpu::InstanceDescriptor instance_desc{.requiredFeatureCount = kWgpuRequiredFeatureCount,
+                                           .requiredFeatures = kWgpuRequiredFeatures.data()};
     m_instance = wgpu::CreateInstance(&instance_desc);
+    if (!m_instance)
+    {
+        m_state = JekyllWebGpuState::InstanceInitFailed;
+        return;
+    }
 
     wgpu::Adapter adapter = RequestAdapter(m_instance);
+    if (!adapter)
+    {
+        m_state = JekyllWebGpuState::AdapterNotAvailable;
+        return;
+    }
+
     m_device = RequestDevice(m_instance, adapter);
+    if (!m_device)
+    {
+        m_state = JekyllWebGpuState::DeviceInitFailed;
+        return;
+    }
 
     m_queue = m_device.GetQueue();
+    if (!m_queue)
+    {
+        m_state = JekyllWebGpuState::QueueNotAvailable;
+        return;
+    }
+
+    m_state = JekyllWebGpuState::Initialized;
 }
 
 jekyll::JekyllWebGpuDriver::~JekyllWebGpuDriver() {}
-
-wgpu::TextureView jekyll::JekyllWebGpuDriver::CreateTextureView(wgpu::Texture& texture, wgpu::TextureFormat format,
-                                                                wgpu::TextureViewDimension dimension,
-                                                                uint32_t baseMipLevel, uint32_t mipLevelCount,
-                                                                uint32_t baseArrayLayer, uint32_t arrayLayerCount,
-                                                                wgpu::TextureAspect aspect,
-                                                                wgpu::TextureUsage usage) const
-{
-    wgpu::TextureViewDescriptor viewDesc{};
-    viewDesc.format = format;
-    viewDesc.dimension = dimension;
-    viewDesc.baseMipLevel = baseMipLevel;
-    viewDesc.mipLevelCount = mipLevelCount;
-    viewDesc.baseArrayLayer = baseArrayLayer;
-    viewDesc.arrayLayerCount = arrayLayerCount;
-    viewDesc.aspect = aspect;
-    viewDesc.usage = usage;
-
-    return texture.CreateView(&viewDesc);
-}
-
-void jekyll::JekyllWebGpuDriver::ReleaseTextureView(WGPUTextureView texView) const
-{
-    if (texView)
-    {
-        wgpuTextureViewRelease(texView);
-    }
-}
-
-wgpu::RenderPassColorAttachment jekyll::JekyllWebGpuDriver::CreateRenderPassColorAttachment(
-    wgpu::TextureView& texView, uint32_t depthSlice, wgpu::TextureView* resolveTarget, wgpu::LoadOp loadOp,
-    wgpu::StoreOp storeOp, wgpu::Color clearValue) const
-{
-    wgpu::RenderPassColorAttachment colorAttach{};
-    colorAttach.view = texView;
-    colorAttach.depthSlice = depthSlice;
-    colorAttach.resolveTarget = resolveTarget ? *resolveTarget : nullptr;
-    colorAttach.loadOp = loadOp;
-    colorAttach.storeOp = storeOp;
-    colorAttach.clearValue = clearValue;
-
-    return colorAttach;
-}
 
 wgpu::Surface jekyll::JekyllWebGpuDriver::CreateHwndSurface(SDL_Window* sdlWindowHandle) const
 {
@@ -140,37 +120,8 @@ wgpu::Surface jekyll::JekyllWebGpuDriver::CreateHwndSurface(SDL_Window* sdlWindo
     return m_instance.CreateSurface(&surfaceDesc);
 }
 
-void jekyll::JekyllWebGpuDriver::ConfigureSurface(wgpu::Surface& surface, uint32_t width, uint32_t height,
-                                                  wgpu::TextureFormat format, wgpu::TextureUsage usage,
-                                                  wgpu::PresentMode presentMode, wgpu::CompositeAlphaMode alphaMode,
-                                                  uint32_t viewFormatsCount, wgpu::TextureFormat* viewFormats) const
-{
-    wgpu::SurfaceConfiguration surfaceConfig{};
-    surfaceConfig.device = m_device;
-    surfaceConfig.width = width;
-    surfaceConfig.height = height;
-    surfaceConfig.format = format;
-    surfaceConfig.usage = usage;
-    surfaceConfig.presentMode = presentMode;
-    surfaceConfig.alphaMode = alphaMode;
-    surfaceConfig.viewFormatCount = viewFormatsCount;
-    surfaceConfig.viewFormats = viewFormats;
-
-    surface.Configure(&surfaceConfig);
-}
-
-void jekyll::JekyllWebGpuDriver::UnconfigureSurface(wgpu::Surface& surface) const
-{
-    if (surface)
-    {
-        surface.Unconfigure();
-    }
-}
-
-void jekyll::JekyllWebGpuDriver::Tick() const { m_device.Tick(); }
-
 wgpu::RenderPassEncoder jekyll::JekyllWebGpuDriver::BeginRenderPass(
-    wgpu::RenderPassColorAttachment* colorAttachments, uint32_t colorAttachCount,
+    uint32_t colorAttachCount, wgpu::RenderPassColorAttachment* colorAttachments,
     wgpu::RenderPassDepthStencilAttachment* depthStencilAttachment, wgpu::QuerySet querySet,
     wgpu::PassTimestampWrites* timestampWrites)
 {
@@ -186,13 +137,11 @@ wgpu::RenderPassEncoder jekyll::JekyllWebGpuDriver::BeginRenderPass(
     wgpu::CommandEncoderDescriptor encoderDesc{};
     m_curRenderPassEncoder = m_device.CreateCommandEncoder(&encoderDesc);
 
-    wgpu::RenderPassDescriptor renderPassDesc{};
-    renderPassDesc.colorAttachmentCount = colorAttachCount;
-    renderPassDesc.colorAttachments = colorAttachments;
-    renderPassDesc.depthStencilAttachment = depthStencilAttachment;
-    renderPassDesc.occlusionQuerySet = querySet;
-    renderPassDesc.timestampWrites = timestampWrites;
-
+    wgpu::RenderPassDescriptor renderPassDesc{.colorAttachmentCount = colorAttachCount,
+                                              .colorAttachments = colorAttachments,
+                                              .depthStencilAttachment = depthStencilAttachment,
+                                              .occlusionQuerySet = querySet,
+                                              .timestampWrites = timestampWrites};
     return m_curRenderPassEncoder.BeginRenderPass(&renderPassDesc);
 }
 
@@ -200,11 +149,17 @@ void jekyll::JekyllWebGpuDriver::EndRenderPass(wgpu::RenderPassEncoder& passEnco
 {
     passEncoder.End();
 
-    wgpu::CommandBufferDescriptor cmdBufferDesc{};
     wgpu::CommandBuffer cmdBuffer = m_curRenderPassEncoder.Finish();
-
     m_queue.Submit(1, &cmdBuffer);
 
     passEncoder = nullptr;
     m_curRenderPassEncoder = nullptr;
+}
+
+void jekyll::JekyllWebGpuDriver::Tick() const
+{
+    if (m_device)
+    {
+        m_device.Tick();
+    }
 }
