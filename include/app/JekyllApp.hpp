@@ -17,9 +17,7 @@ namespace jekyll
         void InitImGui();
         void DestroyImGui();
 
-        void BeginFrame();
         void RenderFrame();
-        void EndFrame();
 
         void RenderMenuBar();
 

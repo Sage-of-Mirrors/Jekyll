@@ -10,7 +10,8 @@
 
 namespace
 {
-    constexpr long long kFrameIntervalMs{16};
+    // constexpr long long kFrameIntervalMs{16};
+    constexpr std::chrono::milliseconds kFrameIntervalMs{16};
     constexpr wgpu::Color kClearColor{0.39, 0.58, 0.93, 1.0};
 } // namespace
 
@@ -78,7 +79,7 @@ void jekyll::JekyllApp::DestroyImGui()
 int jekyll::JekyllApp::Run()
 {
     SDL_Event sdlEvent{};
-    std::chrono::system_clock::time_point lastFrameTime{};
+    auto lastFrameTime = std::chrono::steady_clock::now();
 
     while (m_isRunning)
     {
@@ -93,30 +94,22 @@ int jekyll::JekyllApp::Run()
             }
         }
 
-        auto curTime = std::chrono::system_clock::now();
-        auto timeDiffCount = std::chrono::duration_cast<std::chrono::milliseconds>(curTime - lastFrameTime).count();
-        if (timeDiffCount >= kFrameIntervalMs)
+        if (std::chrono::steady_clock::now() - lastFrameTime >= kFrameIntervalMs)
         {
-            lastFrameTime = curTime;
-
-            BeginFrame();
             RenderFrame();
-            EndFrame();
+            lastFrameTime += kFrameIntervalMs;
         }
     }
 
     return m_returnCode;
 }
 
-void jekyll::JekyllApp::BeginFrame()
+void jekyll::JekyllApp::RenderFrame()
 {
     ImGui_ImplWGPU_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
-}
 
-void jekyll::JekyllApp::RenderFrame()
-{
     RenderMenuBar();
 
     ImGui::ShowDemoWindow(nullptr);
@@ -161,8 +154,6 @@ void jekyll::JekyllApp::RenderFrame()
     // Advance WebGPU's state by a frame (clean up resources, invoke async callbacks).
     m_webGpuDriver.Tick();
 }
-
-void jekyll::JekyllApp::EndFrame() {}
 
 void jekyll::JekyllApp::RenderMenuBar()
 {
