@@ -6,6 +6,7 @@
     {
       "name": "imgui",
       "features": [
+        "docking-experimental",
         "sdl3-binding",
         "webgpu-binding"
       ]

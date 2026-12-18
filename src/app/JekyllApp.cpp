@@ -1,10 +1,13 @@
 #include "app/JekyllApp.hpp"
 
+#include <libchirp/libchirp.hpp>
+
 #include <SDL3/SDL.h>
 #include <chrono>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_wgpu.h>
+#include <imgui_internal.h>
 #include <iostream>
 #include <span>
 
@@ -13,10 +16,14 @@ namespace
     // constexpr long long kFrameIntervalMs{16};
     constexpr std::chrono::milliseconds kFrameIntervalMs{16};
     constexpr wgpu::Color kClearColor{0.39, 0.58, 0.93, 1.0};
+
+    constexpr char kImGuiDockspaceName[]{"dockspaceMain"};
 } // namespace
 
 jekyll::JekyllApp::JekyllApp()
-    : m_webGpuDriver(), m_sdlDriver(m_webGpuDriver), m_isImGuiInitialized(false), m_isRunning(false), m_returnCode(0)
+    : m_webGpuDriver(), m_sdlDriver(m_webGpuDriver), m_isImGuiInitialized(false), m_imguiMainDockspaceId(0),
+      m_imguiSceneDockspaceId(0), m_imguiViewportsDockspaceId(0), m_imguiNodeInfoDockspaceId(0),
+      m_imguiMaterialEditorDockspaceId(0), m_isRunning(false), m_returnCode(0), m_loadedModel(nullptr)
 {
     if (m_webGpuDriver.GetDriverState() != JekyllWebGpuState::Initialized)
     {
@@ -29,7 +36,9 @@ jekyll::JekyllApp::JekyllApp()
         return;
     }
 
+    chirp::Init();
     InitImGui();
+
     m_isRunning = true;
 }
 
@@ -43,6 +52,7 @@ void jekyll::JekyllApp::InitImGui()
     }
 
     ImGui::CreateContext();
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
     ImGuiStyle& style = ImGui::GetStyle();
     ImGui::StyleColorsDark();
@@ -104,6 +114,28 @@ int jekyll::JekyllApp::Run()
     return m_returnCode;
 }
 
+void jekyll::JekyllApp::ConfigureImGuiDocking()
+{
+    ImGui::DockBuilderAddNode(m_imguiMainDockspaceId, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(m_imguiMainDockspaceId, ImGui::GetMainViewport()->Size);
+
+    m_imguiViewportsDockspaceId = m_imguiMainDockspaceId;
+
+    ImGui::DockBuilderSplitNode(m_imguiViewportsDockspaceId, ImGuiDir_Left, 1.0f / 6.0f, &m_imguiSceneDockspaceId,
+                                &m_imguiViewportsDockspaceId);
+    ImGui::DockBuilderSplitNode(m_imguiViewportsDockspaceId, ImGuiDir_Right, 1.0f / 6.0f, &m_imguiNodeInfoDockspaceId,
+                                &m_imguiViewportsDockspaceId);
+    ImGui::DockBuilderSplitNode(m_imguiNodeInfoDockspaceId, ImGuiDir_Right, 1.0f / 6.0f,
+                                &m_imguiMaterialEditorDockspaceId, &m_imguiNodeInfoDockspaceId);
+
+    ImGui::DockBuilderDockWindow("Model Scenegraph", m_imguiSceneDockspaceId);
+    ImGui::DockBuilderDockWindow("Viewports", m_imguiViewportsDockspaceId);
+    ImGui::DockBuilderDockWindow("Scenegraph Node Info", m_imguiNodeInfoDockspaceId);
+    ImGui::DockBuilderDockWindow("Material Editor", m_imguiMaterialEditorDockspaceId);
+
+    ImGui::DockBuilderFinish(m_imguiMainDockspaceId);
+}
+
 void jekyll::JekyllApp::RenderFrame()
 {
     ImGui_ImplWGPU_NewFrame();
@@ -112,7 +144,17 @@ void jekyll::JekyllApp::RenderFrame()
 
     RenderMenuBar();
 
-    ImGui::ShowDemoWindow(nullptr);
+    m_imguiMainDockspaceId = ImGui::GetID(kImGuiDockspaceName);
+    if (ImGui::DockBuilderGetNode(m_imguiMainDockspaceId) == nullptr)
+    {
+        ConfigureImGuiDocking();
+    }
+
+    ImGui::DockSpaceOverViewport(m_imguiMainDockspaceId, ImGui::GetMainViewport(),
+                                 ImGuiDockNodeFlags_PassthruCentralNode);
+
+    m_viewerContext.Render();
+    m_editorContext.Render();
 
     // Build the ImGui draw lists for this frame.
     ImGui::Render();
@@ -131,16 +173,6 @@ void jekyll::JekyllApp::RenderFrame()
                                                 .loadOp = wgpu::LoadOp::Clear,
                                                 .storeOp = wgpu::StoreOp::Store,
                                                 .clearValue = kClearColor};
-
-    // TODO: Draw the Jekyll scene to the render target.
-    {
-        wgpu::RenderPassEncoder jekyllRenderPass = m_webGpuDriver.BeginRenderPass(1, &colorAttach);
-        // m_jekyllContext.Render(jekyllRenderPass);
-        m_webGpuDriver.EndRenderPass(jekyllRenderPass);
-    }
-
-    // Prevent the ImGui pass from clobbering the Jekyll pass.
-    colorAttach.loadOp = wgpu::LoadOp::Load;
 
     // Draw ImGui to the render target.
     {
@@ -179,6 +211,28 @@ void jekyll::JekyllApp::RenderMenuBar()
             ImGui::EndMenu();
         }
 
+        // View menu.
+        if (ImGui::BeginMenu("View"))
+        {
+            if (ImGui::MenuItem("Viewports"))
+            {
+                m_viewerContext.ShowViewportsPanel();
+            }
+            if (ImGui::MenuItem("Model Scenegraph"))
+            {
+                m_viewerContext.ShowScenePanel();
+            }
+            if (ImGui::MenuItem("Scenegraph Node Info"))
+            {
+                m_viewerContext.ShowNodeInfoPanel();
+            }
+            if (ImGui::MenuItem("Material Editor"))
+            {
+                m_editorContext.ShowEditor();
+            }
+            ImGui::EndMenu();
+        }
+
         // Help menu.
         if (ImGui::BeginMenu("Help"))
         {
@@ -196,21 +250,58 @@ void jekyll::JekyllApp::RenderMenuBar()
 
 void jekyll::JekyllApp::OnRequestOpenModel()
 {
-    // TODO: Open a CHIRP model (CHIRB/CHIRM).
+    // TODO: Open an "open file" dialog for .chirb/.chirm files.
+    OpenModel("D:\\Github\\CHIRP\\examples\\test.chirb");
 }
 
 void jekyll::JekyllApp::OnRequestSaveModel()
 {
-    // TODO: Save a CHIRP model (CHIRB/CHIRM).
+    // TODO: Open a "save file" dialog for .chirb/.chirm files.
+    SaveModel("D:\\Github\\CHIRP\\examples\\jekyll_test.chirb");
 }
 
 void jekyll::JekyllApp::OnRequestExit()
 {
-    // TODO: Confirm with user if they would like to exit Jekyll.
+    // TODO: Open a "are you sure you'd like to quit?" dialog.
     m_isRunning = false;
 }
 
 void jekyll::JekyllApp::OnRequestShowAbout()
 {
-    // TODO: Show "About" popup.
+    // TODO: open an "about" dialog.
+}
+
+void jekyll::JekyllApp::OpenModel(const std::filesystem::path& openFilePath)
+{
+    if (!std::filesystem::exists(openFilePath))
+    {
+        return;
+    }
+
+    auto backup = m_loadedModel;
+
+    m_loadedModel = std::make_shared<chirp::binary::ChirpBinary>();
+    if (m_loadedModel->Import(openFilePath))
+    {
+        m_loadedModel = backup;
+        return;
+    }
+
+    m_viewerContext.OnOpenModel(m_loadedModel);
+    m_editorContext.OnOpenModel(m_loadedModel);
+}
+
+void jekyll::JekyllApp::SaveModel(const std::filesystem::path& saveFilePath)
+{
+    if (!m_loadedModel)
+    {
+        return;
+    }
+
+    if (auto parentPath = saveFilePath.parent_path(); !std::filesystem::exists(parentPath))
+    {
+        std::filesystem::create_directories(parentPath);
+    }
+
+    m_loadedModel->Export(saveFilePath);
 }
